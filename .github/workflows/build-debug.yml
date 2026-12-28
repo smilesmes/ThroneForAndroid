@@ -9,13 +9,39 @@ concurrency:
 
 jobs:
   build:
-    name: Build debug APK
+    name: Build debug APK (official v2.1.2 code + dual column)
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout the workflow branch (keeps .github/actions available)
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
-      # sign defaults to 'false': the composite action skips the signing-key check and the debug build signs itself.
+      # Switch the whole tree to the official v2.1.2 release: the same code and core the
+      # stable app ships, the one that connects fine.
+      - name: Use the official v2.1.2 sources
+        run: |
+          set -euo pipefail
+          git fetch --depth 1 origin tag v2.1.2
+          git checkout --force v2.1.2
+          echo "core ref: $(sed -n 's/^THRONE_CORE_REF=//p' nb4a.properties)"
+
+      # Four edits turn the portrait lock off so the two-column list works in every orientation.
+      - name: Enable the two-column list in portrait
+        run: |
+          set -euo pipefail
+          F=app/src/main/java/io/nekohasekai/sagernet/ui/ConfigurationFragment.kt
+          test -f "$F"
+          sed -i '/private var landscape = false/d' "$F"
+          sed -i '/landscape = config.screenWidthDp > config.screenHeightDp/d' "$F"
+          sed -i 's#doubleColumn = landscape && DataStore.groupLayoutMode == 1#doubleColumn = DataStore.groupLayoutMode == 1#' "$F"
+          sed -i 's#if (value == doubleColumn || !landscape) return#if (value == doubleColumn) return#' "$F"
+          sed -i 's#item.isVisible = landscape \&\& !select \&\& !selection.active#item.isVisible = !select \&\& !selection.active#' "$F"
+          # Sanity check: only comment lines may still mention "landscape", and the toggle must be ungated.
+          ! grep -n 'landscape' "$F" | grep -v '^\s*[0-9]*:\s*/\*\*\| \* \|//' | grep -q .
+          grep -q 'doubleColumn = DataStore.groupLayoutMode == 1' "$F"
+          echo "dual column unlocked"
+
       - name: Build
         uses: ./.github/actions/android-build
         with:
@@ -24,7 +50,7 @@ jobs:
       - name: Upload APKs
         uses: actions/upload-artifact@v7
         with:
-          name: Throne-debug-apk
+          name: Throne-v2.1.2-debug-apk
           path: app/build/outputs/apk/oss/debug/*.apk
           if-no-files-found: error
           retention-days: 14
